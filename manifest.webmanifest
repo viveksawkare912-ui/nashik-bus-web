@@ -1,0 +1,14 @@
+{
+  "name": "Nashik Bus",
+  "short_name": "Nashik Bus",
+  "description": "Citilinc city buses in Nashik: plan a trip, see live buses, and check you're at the right stop.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#ffd84a",
+  "theme_color": "#ffd84a",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}
