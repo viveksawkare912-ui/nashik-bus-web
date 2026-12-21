@@ -7,6 +7,11 @@
   L.AT_STOP_M = 60;        // within this distance you are "at" the stop
   L.MIN_CHANGE_MIN = 4;    // shortest bus-to-bus change we trust
   L.CHANGE_MUST_SAVE_MIN = 5;
+  // detours: Citilinc happily suggests riding 10 km out to a hub and 10 km back. A trip is a detour when the
+  // bus km is more than 2.5x the straight distance between the stops (and 4+ km more than it).
+  L.DETOUR_RATIO = 2.5; L.DETOUR_EXTRA_KM = 4;
+  L.KM_PENALTY_MIN = 2;      // when ranking, each bus km above the shortest option counts as 2 extra minutes
+  L.LONG_RIDE_RATIO = 1.6;   // options riding more than 1.6x (+3 km) the shortest option's km are dropped
   L.GROUP_M = 90;           // stops closer than this count as one place
 
   L.norm = s => String(s || '').replace(/\((U|D)\)/gi, '').replace(/\s+/g, ' ').trim().toLowerCase();
@@ -105,26 +110,36 @@
     // walking minutes: real street routing when we have it (x.wmin), else a straight-line estimate
     const wA = x.wmin != null ? x.wmin : L.walkMin(x.d), wB = y.wmin != null ? y.wmin : L.walkMin(y.d), leave = dep - wA;
     if (leave < t0 - 1) return null;
+    const straight = x.s && y.s ? L.dist(+x.s.latitude, +x.s.longitude, +y.s.latitude, +y.s.longitude) / 1000 : 0;
+    const detour = !!(kmTrip && straight && kmTrip > Math.max(L.DETOUR_RATIO * straight, straight + L.DETOUR_EXTRA_KM));
     return {
+      km: kmTrip, straight, detour,
       legs, x, y, gap, est, dep, arr, ride, wA, wB, leave, arrive: arr + wB, walk: x.d + y.d,
       fare: legs.reduce((s, l) => s + (+l.JourneyFare || 0), 0),
       live: legs.some(l => String(l.TripStatus) === '1')
     };
   };
 
-  /* One option per final bus; drop changes that don't save real time; earliest arrival first */
+  /* One option per final bus; drop detours and changes that don't save real time.
+     Order: arrival time, plus 2 min for every bus km above the shortest ride (so a few minutes more walking
+     beats a long loop on the bus). */
   L.rank = function (found, limit) {
-    const better = (o, c) => o.arrive !== c.arrive ? o.arrive < c.arrive : o.leave !== c.leave ? o.leave > c.leave : o.walk < c.walk;
+    const ok = found.filter(o => !o.gone);
+    const kms = ok.map(o => o.km).filter(k => k > 0), minKm = kms.length ? Math.min(...kms) : 0;
+    const score = o => o.arrive + (o.km && minKm ? L.KM_PENALTY_MIN * (o.km - minKm) : 0);
+    let pool = ok.filter(o => !o.km || !minKm || o.km <= minKm * L.LONG_RIDE_RATIO + 3);
+    if (pool.some(o => !o.detour)) pool = pool.filter(o => !o.detour);   // a detour only shows when nothing else exists
+    for (const o of pool) o.score = score(o);
+    const better = (o, c) => o.score !== c.score ? o.score < c.score : o.leave !== c.leave ? o.leave > c.leave : o.walk < c.walk;
     const best = new Map();
-    for (const o of found) {
-      if (o.gone) continue;
+    for (const o of pool) {
       const k = o.legs[o.legs.length - 1].TripID;
       const c = best.get(k); if (!c || better(o, c)) best.set(k, o);
     }
     let cand = [...best.values()];
     const bestDirect = Math.min(...cand.filter(o => o.legs.length === 1).map(o => o.arrive), Infinity);
     cand = cand.filter(o => o.legs.length === 1 || o.arrive <= bestDirect - L.CHANGE_MUST_SAVE_MIN);
-    return cand.sort((p, q) => (p.arrive - q.arrive) || (q.leave - p.leave) || (p.walk - q.walk)).slice(0, limit || 15);
+    return cand.sort((p, q) => (p.score - q.score) || (q.leave - p.leave) || (p.walk - q.walk)).slice(0, limit || 15);
   };
 
   /* Citilinc answers in three shapes: a list, {data:"<json text>"}, or (when asked for JSON) the whole

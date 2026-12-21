@@ -412,12 +412,12 @@ function card(o, i) {
   if (o.y.d > 40) strip.push(`<span class="w">${I.walk}${o.wB}</span>`);
   const inMin = o.leave - nowMin();
   const go = timeTouched || inMin > 60 ? `<span class="go">Leave ${NB.fmt(o.leave)}</span>` : inMin <= 0 ? '<span class="go soon">Leave now</span>' : `<span class="go${inMin <= 3 ? ' soon' : ''}">Leave in ${inMin} min</span>`;
-  const badges = [i === 0 ? '<span class="badge best">Fastest</span>' : '', o.live ? '<span class="badge live">Live</span>' : '', o.late ? `<span class="badge late">${o.late} min late</span>` : '', o.early ? `<span class="badge early">${o.early} min early</span>` : ''].join('');
+  const badges = [i === 0 ? '<span class="badge best">Best</span>' : '', o.detour ? '<span class="badge late">Long way round</span>' : '', o.live ? '<span class="badge live">Live</span>' : '', o.late ? `<span class="badge late">${o.late} min late</span>` : '', o.early ? `<span class="badge early">${o.early} min early</span>` : ''].join('');
   const s1 = NB.clean(o.legs[0].fromstationname) || o.x.s.stationname.trim();
   return `<li class="card${i === 0 ? ' best' : ''}" data-i="${i}">
     <div class="c1"><span class="times">${NB.fmt(o.leave)}<i>→</i>${NB.fmt(o.arrive)}</span><span class="dur">${o.arrive - o.leave} min</span></div>
     <div class="strip">${strip.join(I.chev)}</div>
-    <div class="c3">${go}${badges}${o.fare ? `<span>₹${o.fare}</span>` : ''}${o.legs.length > 1 ? `<span>1 change · ${o.gap} min</span>` : ''}</div>
+    <div class="c3">${go}${badges}${o.km ? `<span>${(+o.km).toFixed(1)} km by bus</span>` : ''}${o.fare ? `<span>₹${o.fare}</span>` : ''}${o.legs.length > 1 ? `<span>1 change · ${o.gap} min</span>` : ''}</div>
     <div class="from">${o.x.d > 40 ? `Walk ${NB.km(o.x.d)} to ` : 'Board at '}<b>${esc(s1)}</b> · bus ${NB.fmt(o.dep)}${o.lastAt ? ` · now near ${esc(o.lastAt)}` : ''}</div>
   </li>`;
 }
@@ -427,14 +427,25 @@ function render(t, final, done, total) {
   head('Buses to ' + (pt.to ? pt.to.name : 'destination'), `${timeTouched ? 'Leaving ' + esc(t) : 'Leaving now'} · from ${esc(pt.from ? (pt.from.live ? 'your location' : pt.from.name) : 'your location')}`);
   const prog = final ? '' : `Checking nearby stops… ${done}/${total}`;
   const far = me && pt.from && !pt.from.live && NB.dist(me.lat, me.lng, pt.from.lat, pt.from.lng) > 300 ? `<div class="note you">You're ${NB.km(NB.dist(me.lat, me.lng, pt.from.lat, pt.from.lng))} from ${esc(pt.from.name)}. Tap ◎ to start from where you are.</div>` : '';
+  // short trips: say so when simply walking is about as quick as the bus (or there's only a detour)
+  let walkIt = '';
+  if (pt.from && pt.to) {
+    const dw = NB.dist(pt.from.lat, pt.from.lng, pt.to.lat, pt.to.lng), wm = NB.walkMin(dw);
+    const busMin = rows.length ? rows[0].arrive - rawT0 : Infinity;
+    if (wm <= 45 && (wm <= busMin + 5 || rows.every(o => o.detour)) && (final || rows.length))
+      walkIt = `<div class="note walkit"><b>Walking is ${wm <= busMin ? 'quicker' : 'about as quick'}: ${wm} min</b> (${NB.km(dw * NB.DETOUR)} by street)${rows.length && rows.every(o => o.detour) ? '. The buses here go the long way round.' : '.'} <button class="lnk" data-walkit>Walk there</button></div>`;
+  }
   if (!rows.length) {
-    setHTML($('status'), final ? `<span class="err">No buses found after ${esc(t)} within ${NB.km(+$('walk').value)} walking.</span> Try a later time or a longer walk.${far}` : prog + far);
+    setHTML($('status'), (final ? `<span class="err">No buses found after ${esc(t)} within ${NB.km(+$('walk').value)} walking.</span> Try a later time or a longer walk.${far}` : prog + far) + walkIt);
     setHTML($('res'), final ? '' : '<li class="sk"></li><li class="sk"></li><li class="sk"></li>');
     return;
   }
-  setHTML($('status'), prog + far);
+  setHTML($('status'), walkIt + prog + far);
   setHTML($('res'), rows.map(card).join(''));
 }
+$('status').addEventListener('click', e => {
+  if (e.target.closest('[data-walkit]') && pt.from && pt.to) openUrl(`https://www.google.com/maps/dir/?api=1&origin=${pt.from.lat},${pt.from.lng}&destination=${pt.to.lat},${pt.to.lng}&travelmode=walking`);
+});
 $('res').addEventListener('click', e => { const li = e.target.closest('.card'); if (li) openTrip(rows[+li.dataset.i]); });
 setInterval(() => { if (!hidden && !curTrip && rows.length && !searching) render(lastT, true); }, 30000); // keeps "Leave in N min" honest
 
