@@ -158,6 +158,13 @@ svg{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:
 .tl .tag{font-size:11px;font-weight:700;background:var(--y);border-radius:5px;padding:0 5px;margin-left:6px}
 .tl li.off .tag{background:var(--ink);color:#fff}
 
+#about{border:0;border-radius:20px;padding:20px 20px 16px;max-width:min(92vw,440px);max-height:84vh;overflow:auto;box-shadow:var(--sh);color:var(--ink)}
+#about::backdrop{background:rgba(16,20,24,.45)}
+#about h2{margin:0 0 8px;font-size:20px}
+#about p{margin:0 0 10px;font-size:14px;line-height:1.45;color:var(--ink2)}
+#about .btn{width:100%;margin-top:6px;padding:12px;border:0;border-radius:12px;background:var(--ink);color:#fff;font-weight:700}
+.note.legal{margin-top:14px;font-size:12.5px}
+.lnk{border:0;background:none;padding:0;color:var(--b);font-weight:600;text-decoration:underline;font-size:inherit}
 #toast{position:fixed;left:50%;top:calc(86px + env(safe-area-inset-top));transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 16px;border-radius:12px;font-size:14px;display:none;z-index:9999;max-width:90vw;text-align:center;box-shadow:var(--sh)}
 #alert{position:fixed;left:10px;right:10px;top:calc(76px + env(safe-area-inset-top));z-index:9000;background:var(--r);color:#fff;border-radius:16px;padding:16px;font-weight:700;font-size:18px;display:none;box-shadow:var(--sh)}
 /* map markers */
@@ -221,6 +228,15 @@ svg{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:
     </div>
   </div>
 </div>
+<dialog id="about" aria-labelledby="aboutT">
+  <h2 id="aboutT">Nashik Bus</h2>
+  <p><b>Unofficial app.</b> It is not made by, linked to or endorsed by Citilinc or Nashik Mahanagar Parivahan Mahamandal Ltd (NMPML). "Citilinc" is their name; this app only shows the public bus information that their own website shows.</p>
+  <p><b>No guarantee.</b> Times, live positions, fares and stops come from Citilinc's public data and can be late, early, missing or wrong. Always check at the stop. Use it at your own risk; the makers accept no liability for missed buses or any loss.</p>
+  <p><b>Privacy.</b> No account, no ads, no tracking. Your location and recent places stay on your phone. Searches go straight from your phone to Citilinc (bus data) and OpenStreetMap (maps, places, walking paths), as on their own sites.</p>
+  <p><b>Free and non-commercial.</b> Maps © OpenStreetMap contributors. Map library: Leaflet (BSD-2).</p>
+  <p>If you represent Citilinc / NMPML and want changes or removal, open an issue at github.com/viveksawkare912-ui/nashik-bus-web and it will be done promptly.</p>
+  <button id="aboutOk" class="btn">OK, got it</button>
+</dialog>
 <div id="toast" role="status"></div>
 <div id="alert" role="alert"></div>
 

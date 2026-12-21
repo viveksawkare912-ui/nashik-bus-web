@@ -98,7 +98,7 @@ async function streetPath(points, mode) {
 
 /* ---------- map (canvas renderer: hundreds of dots stay smooth) ---------- */
 const map = L.map('map', { zoomControl: false, attributionControl: true, preferCanvas: true }).setView([19.997, 73.79], 13);
-L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap', keepBuffer: 3 }).addTo(map);
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors', keepBuffer: 3 }).addTo(map);
 map.attributionControl.setPrefix(false);
 const layers = {};
 function setLayer(k, layer) { if (layers[k]) map.removeLayer(layers[k]); layers[k] = layer || null; if (layer) layer.addTo(map); }
@@ -337,7 +337,11 @@ for (const w of ['from', 'to']) {
 }
 map.on('click', () => { if (sugFor) { closeSug(); document.activeElement && document.activeElement.blur && document.activeElement.blur(); } });
 
+/* OpenStreetMap's place search allows at most 1 request a second: space them out */
+let geoNext = 0;
 async function geocode(q) {
+  const wait = geoNext - Date.now(); geoNext = Math.max(Date.now(), geoNext) + 1100;
+  if (wait > 0) await new Promise(r => setTimeout(r, wait));
   const u = `https://nominatim.openstreetmap.org/search?format=json&limit=5&countrycodes=in&viewbox=73.60,20.15,74.05,19.80&bounded=1&accept-language=en&q=${encodeURIComponent(q)}`;
   const j = JSON.parse(await http('GET', u, '', '', 10000));
   return j.map(x => ({ lat: +x.lat, lng: +x.lon, name: x.name || x.display_name.split(',')[0], sub: x.display_name.split(',').slice(1, 3).join(',').trim() }));
@@ -381,11 +385,12 @@ function renderHome() {
     h += '<div class="sect">Bus stops near you</div>' + top.map(x => `<button class="row" data-near="${x.s.stationid}"><span class="ic stop">${I.stop}</span><span><b>${esc(x.s.stationname.trim())}</b><small>about ${NB.walkMin(x.d)} min walk</small></span><span class="d">${NB.km(x.d)}</span></button>`).join('');
   }
   if (!h) h = '<div class="note">Type where you want to go above, or long-press anywhere on the map.</div>';
-  h += '<p class="note" style="margin-top:14px">Bus data: Citilinc (NMPML). Maps &amp; places: © OpenStreetMap contributors.</p>';
+  h += '<p class="note legal">Unofficial app, not made by or linked to Citilinc / NMPML. Times are estimates and can be wrong: check at the stop. <button class="lnk" data-about>About &amp; privacy</button></p>';
   setHTML($('home'), h);
 }
 $('home').addEventListener('click', e => {
   const r = e.target.closest('[data-rec]'); if (r) { const p = recents()[+r.dataset.rec]; if (p) { setPoint('to', p); maybeSearch(); } return; }
+  if (e.target.closest('[data-about]')) { showAbout(); return; }
   const n = e.target.closest('[data-near]'); if (n) { const s = stops.find(x => String(x.stationid) === n.dataset.near); if (s) { map.setView([+s.latitude, +s.longitude], 17); L.popup().setLatLng([+s.latitude, +s.longitude]).setContent(stopPopup(s)).openOn(map); } }
 });
 
@@ -605,7 +610,7 @@ async function loadTrip(fresh) {
   if (mi < 0) eta = `<div class="eta"><b>${running ? 'Bus running' : 'Not started'}</b></div>`;
   else if (st.boardGone) eta = curTrip.riding ? `<div class="eta"><b>On the bus</b><span>arrive about ${NB.fmt(st.alightAt)}</span></div>` : `<div class="eta"><b>Bus has left</b><span>${esc(st.board ? st.board.name : '')} at ${esc(s[mi].actualdeparturetime || s[mi].actualarrivaltime || '?')}</span></div>`;
   else { const m = st.boardAt - nowM, away = running ? mi - lastCov : null; eta = `<div class="eta"><b>${m <= 0 ? 'Due now' : 'In ' + m + ' min'}</b><span>at ${esc(st.board ? st.board.name : '')} · ${NB.fmt(st.boardAt)}${away > 0 ? ` · ${away} stop${away > 1 ? 's' : ''} away` : ''}${running ? '' : ' · not started yet'}</span></div>`; }
-  setHTML($('tsum'), eta + `<div class="tmeta">${esc(f.routeno)} · ${esc(f.vehicleno || '')}${running ? ' · last seen near <b>' + esc(f.lastlocationcovered || '—') + '</b>' : ''} · updated ${esc((/\d{2}:\d{2}/.exec(f.lastrefresh || '') || [hhmm(new Date())])[0])}</div>`);
+  setHTML($('tsum'), eta + `<div class="tmeta">${esc(f.routeno)} · ${esc(f.vehicleno || '')}${running ? ' · last seen near <b>' + esc(f.lastlocationcovered || '—') + '</b>' : ''} · updated ${esc((/\d{2}:\d{2}/.exec(f.lastrefresh || '') || [hhmm(new Date())])[0])}</div><div class="tmeta">Estimate from Citilinc's live data. Buses can be early, late or cancelled.</div>`);
   setHTML($('tstops'), s.map((x, i) => {
     const cls = [+x.iscovered === 1 ? 'done' : '', i === mi ? 'on' : '', i === di ? 'off' : '', mi >= 0 && i >= mi && i < di ? 'ride' : ''].join(' ');
     const tm = +x.iscovered === 1 ? (x.actualarrivaltime ? esc(x.actualarrivaltime) : 'passed') : (running ? '~' : '') + esc(NB.fmt(tAt(i)));
@@ -693,6 +698,11 @@ function openUrl(u) { if (native) window.Android.open(u); else window.open(u, '_
 /* ---------- start ---------- */
 sheet('');
 loadStops();
+/* ---------- about, disclaimer and privacy (shown once on first open, then from the home sheet) ---------- */
+function showAbout() { const d = $('about'); if (d.showModal) d.showModal(); else d.setAttribute('open', ''); }
+$('aboutOk').addEventListener('click', () => { try { localStorage.setItem('nb_ack', '1'); } catch (e) { } const d = $('about'); d.close ? d.close() : d.removeAttribute('open'); });
+try { if (!localStorage.getItem('nb_ack')) showAbout(); } catch (e) { }
+
 /* web version (iPhone etc.): keep the app's files on the phone for instant, offline start */
 if (!native && 'serviceWorker' in navigator && location.protocol === 'https:') { try { navigator.serviceWorker.register('sw.js'); } catch (e) { } }
 if (native && window.Android.hasLocation()) startLocation();
