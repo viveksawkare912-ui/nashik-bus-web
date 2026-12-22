@@ -11,6 +11,7 @@
   // bus km is more than 2.5x the straight distance between the stops (and 4+ km more than it).
   L.DETOUR_RATIO = 2.5; L.DETOUR_EXTRA_KM = 4;
   L.KM_PENALTY_MIN = 2;      // when ranking, each bus km above the shortest option counts as 2 extra minutes
+  L.MISS_PENALTY_MIN = 20;  // smart ranking: a bus you might miss costs (1 - catch chance) x 20 min
   L.LONG_RIDE_RATIO = 1.6;   // options riding more than 1.6x (+3 km) the shortest option's km are dropped
   L.GROUP_M = 90;           // stops closer than this count as one place
 
@@ -113,7 +114,7 @@
     const straight = x.s && y.s ? L.dist(+x.s.latitude, +x.s.longitude, +y.s.latitude, +y.s.longitude) / 1000 : 0;
     const detour = !!(kmTrip && straight && kmTrip > Math.max(L.DETOUR_RATIO * straight, straight + L.DETOUR_EXTRA_KM));
     return {
-      km: kmTrip, straight, detour,
+      km: kmTrip, straight, detour, smart: !!r.smart,
       legs, x, y, gap, est, dep, arr, ride, wA, wB, leave, arrive: arr + wB, walk: x.d + y.d,
       fare: legs.reduce((s, l) => s + (+l.JourneyFare || 0), 0),
       live: legs.some(l => String(l.TripStatus) === '1')
@@ -126,7 +127,7 @@
   L.rank = function (found, limit) {
     const ok = found.filter(o => !o.gone);
     const kms = ok.map(o => o.km).filter(k => k > 0), minKm = kms.length ? Math.min(...kms) : 0;
-    const score = o => o.arrive + (o.km && minKm ? L.KM_PENALTY_MIN * (o.km - minKm) : 0);
+    const score = o => o.arrive + (o.km && minKm ? L.KM_PENALTY_MIN * (o.km - minKm) : 0) + (o.p != null ? (1 - o.p) * L.MISS_PENALTY_MIN : 0);
     let pool = ok.filter(o => !o.km || !minKm || o.km <= minKm * L.LONG_RIDE_RATIO + 3);
     if (pool.some(o => !o.detour)) pool = pool.filter(o => !o.detour);   // a detour only shows when nothing else exists
     for (const o of pool) o.score = score(o);

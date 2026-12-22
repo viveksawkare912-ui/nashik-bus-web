@@ -15,6 +15,30 @@ const store = {
 };
 const native = !!window.Android;
 
+/* ---------- smart layer state (smart.js = window.NBS) ---------- */
+const NBS = window.NBS;
+const SHARED_URL = 'https://raw.githubusercontent.com/viveksawkare912-ui/nashik-bus-web/data/';
+const dayNo = () => Math.floor((Date.now() + 5.5 * 3600e3) / 864e5);
+const learnSt = NBS.age(store.json('nb_learn', null) || NBS.newStore(), dayNo());
+const sharedC = store.json('nb_shared', null);
+const ctx = { local: learnSt, shared: sharedC ? sharedC.v : null };
+let net = window.NB_NET || null;
+(() => { const n = store.json('nb_net', null); if (n && n.v && net && n.v.updated > net.updated) net = n.v; })();
+let tripLog = store.json('nb_trips', []), walkS = store.json('nb_walk', []), walkStreak = 0, prevFix = null;
+let saveT = null; const saveLearn = () => { clearTimeout(saveT); saveT = setTimeout(() => store.set('nb_learn', JSON.stringify(learnSt)), 1500); };
+function applyWalk() { const v = NBS.walkSpeed(walkS); if (v) NB.WALK_M_PER_MIN = v; }
+applyWalk();
+/* shared delay stats from the GitHub robot (every 30 min there); fetched at most every 6 h, network weekly */
+async function fetchShared() {
+  if (!sharedC || Date.now() - sharedC.at > 6 * 3600e3) {
+    try { const v = JSON.parse(await http('GET', SHARED_URL + 'stats.json', '', '', 20000)); if (v && v.h) { ctx.shared = v; store.set('nb_shared', JSON.stringify({ at: Date.now(), v })); } } catch (e) { }
+  }
+  const nc = store.json('nb_net_at', 0);
+  if (Date.now() - nc > 7 * 864e5) {
+    try { const v = JSON.parse(await http('GET', SHARED_URL + 'network.json', '', '', 20000)); store.set('nb_net_at', String(Date.now())); if (v && v.routes && (!net || v.updated > net.updated)) { net = v; store.set('nb_net', JSON.stringify({ v })); } } catch (e) { }
+  }
+}
+
 /* icons (inline SVG, no image files) */
 const I = {
   walk: '<svg viewBox="0 0 24 24"><circle cx="13" cy="4" r="2"/><path d="m9 22 2-7 3 3v6M7 12l3-4 4 1 3 4M10 8l-2 6"/></svg>',
@@ -70,7 +94,7 @@ async function walkTable(p, list) {
   try {
     const j = JSON.parse(await http('GET', `${OSRM}/routed-foot/table/v1/foot/${coords}?sources=0&annotations=distance,duration`, '', '', 6000));
     if (j.code !== 'Ok') return;
-    list.forEach((x, i) => { const d = j.distances[0][i + 1], t = j.durations[0][i + 1]; if (d != null && t != null) { x.d = d; x.wmin = Math.max(1, Math.ceil(t / 60)); } });
+    list.forEach((x, i) => { const d = j.distances[0][i + 1], t = j.durations[0][i + 1]; if (d != null && t != null) { x.d = d; x.wmin = Math.max(1, Math.ceil(NBS.walkSpeed(walkS) ? d / NB.WALK_M_PER_MIN : t / 60)); } });
   } catch (e) { /* keep straight-line estimate */ }
 }
 /* road/walk path; bus paths are also kept on the phone for a week (they don't change) */
@@ -145,6 +169,13 @@ function view(name) { for (const v of ['home', 'results', 'tripv']) $(v).style.d
 let me = null, locAsked = false, centeredOnMe = false; const meListeners = new Set();
 window.nbLoc = (lat, lng, acc) => {
   me = { lat, lng, acc, at: Date.now() };
+  // learn your walking pace: 3 walking-speed readings in a row (not on a bus)
+  if (!(curTrip && curTrip.riding)) {
+    const v = NBS.walkSample(prevFix, me);
+    if (v) { walkStreak++; if (walkStreak >= 3) { walkS.push(Math.round(v)); if (walkS.length > 300) walkS.shift(); if (walkS.length % 10 === 0) { store.set('nb_walk', JSON.stringify(walkS)); applyWalk(); } } }
+    else if (prevFix && me.at - prevFix.at < 40000) walkStreak = 0;
+  }
+  prevFix = me;
   drawMe();
   if (!centeredOnMe && !curTrip) { centeredOnMe = true; if (!rows.length) map.setView([lat, lng], 16); if (!pt.from) setPoint('from', myPoint()); renderHome(); }
   meListeners.forEach(f => { try { f(me); } catch (e) { } });
@@ -193,7 +224,7 @@ async function loadStops() {
     store.set('nb_stops', JSON.stringify({ at: Date.now(), list: stops.map(s => [s.stationid, s.stationname.trim(), s.latitude, s.longitude]) }));
   } catch (e) { /* the saved list keeps working offline */ }
 }
-function ready() { restore(); renderHome(); showNearStops(); }
+function ready() { restore(); renderHome(); showNearStops(); fetchShared().then(() => { if (!curTrip && !rows.length && !searching) { $('home')._h = ''; renderHome(); } }); }
 
 /* stops in view as yellow dots (zoom 15+) */
 function showNearStops() {
@@ -377,6 +408,8 @@ function renderHome() {
   view('home');
   head('Where to?', me ? 'Pick a recent place or a nearby stop, or long-press the map' : 'Finding your location…');
   let h = '';
+  const u = NBS.usual(tripLog, me, Date.now())[0];
+  if (u) h += `<button class="usual" data-usual><span class="ic">${I.recent}</span><span><small>Your usual trip around now</small><b>To ${esc(u.to.name)}</b></span><span class="gob">Go ${I.chev}</span></button>`;
   const r = recents();
   if (r.length) h += '<div class="sect">Recent</div>' + r.slice(0, 4).map((p, i) => `<button class="row" data-rec="${i}"><span class="ic">${I.recent}</span><span><b>${esc(p.name)}</b><small>${esc(p.sub || (p.stop ? 'Bus stop' : 'Place'))}</small></span><span class="d">${me ? NB.km(NB.dist(me.lat, me.lng, p.lat, p.lng)) : ''}</span></button>`).join('');
   if (me && stops.length) {
@@ -385,10 +418,13 @@ function renderHome() {
     h += '<div class="sect">Bus stops near you</div>' + top.map(x => `<button class="row" data-near="${x.s.stationid}"><span class="ic stop">${I.stop}</span><span><b>${esc(x.s.stationname.trim())}</b><small>about ${NB.walkMin(x.d)} min walk</small></span><span class="d">${NB.km(x.d)}</span></button>`).join('');
   }
   if (!h) h = '<div class="note">Type where you want to go above, or long-press anywhere on the map.</div>';
+  const nL = Object.keys(learnSt.h).length, sh = ctx.shared;
+  h += `<p class="note learn">${I.spark || ''}Smart timing: learned from ${nL ? nL + ' stop/time patterns on this phone' : 'your trips as you use it'}${sh && sh.updated ? ` + ${sh.trips ? sh.trips.toLocaleString() + ' ' : ''}trips measured by the shared robot (updated ${esc(String(sh.updated).slice(5, 16).replace('T', ' '))})` : ''}.</p>`;
   h += '<p class="note legal">Unofficial app, not made by or linked to Citilinc / NMPML. Times are estimates and can be wrong: check at the stop. <button class="lnk" data-about>About &amp; privacy</button></p>';
   setHTML($('home'), h);
 }
 $('home').addEventListener('click', e => {
+  if (e.target.closest('[data-usual]')) { const u = NBS.usual(tripLog, me, Date.now())[0]; if (u) { setPoint('to', u.to); maybeSearch(); } return; }
   const r = e.target.closest('[data-rec]'); if (r) { const p = recents()[+r.dataset.rec]; if (p) { setPoint('to', p); maybeSearch(); } return; }
   if (e.target.closest('[data-about]')) { showAbout(); return; }
   const n = e.target.closest('[data-near]'); if (n) { const s = stops.find(x => String(x.stationid) === n.dataset.near); if (s) { map.setView([+s.latitude, +s.longitude], 17); L.popup().setLatLng([+s.latitude, +s.longitude]).setContent(stopPopup(s)).openOn(map); } }
@@ -401,6 +437,7 @@ function rebuild() {
   for (const it of raw) {
     const o = NB.toOption(it.r, it.x, it.y, rawT0); if (!o) continue;
     if (o.live) { const c = tripCache.get(o.legs[0].TripID); if (c) { NB.applyTrip(o, c.v, nowMin()); o.checked = true; if (o.gone || o.leave < rawT0 - 1) continue; } }
+    NBS.enrich(o, timeTouched ? rawT0 : Math.max(rawT0, nowMin()), ctx);
     found.push(o);
   }
 }
@@ -410,15 +447,19 @@ function card(o, i) {
   if (o.x.d > 40) strip.push(`<span class="w">${I.walk}${o.wA}</span>`);
   o.legs.forEach(l => strip.push(`<span class="rt">${I.bus}${rn(l)}</span>`));
   if (o.y.d > 40) strip.push(`<span class="w">${I.walk}${o.wB}</span>`);
-  const inMin = o.leave - nowMin();
-  const go = timeTouched || inMin > 60 ? `<span class="go">Leave ${NB.fmt(o.leave)}</span>` : inMin <= 0 ? '<span class="go soon">Leave now</span>' : `<span class="go${inMin <= 3 ? ' soon' : ''}">Leave in ${inMin} min</span>`;
-  const badges = [i === 0 ? '<span class="badge best">Best</span>' : '', o.detour ? '<span class="badge late">Long way round</span>' : '', o.live ? '<span class="badge live">Live</span>' : '', o.late ? `<span class="badge late">${o.late} min late</span>` : '', o.early ? `<span class="badge early">${o.early} min early</span>` : ''].join('');
+  const lv = o.leaveSafe != null ? Math.min(o.leave + 15, o.leaveSafe) : o.leave; // leave early enough to catch it 9 times in 10
+  const inMin = lv - nowMin();
+  const go = timeTouched || inMin > 60 ? `<span class="go">Leave ${NB.fmt(lv)}</span>` : inMin <= 0 ? '<span class="go soon">Leave now</span>' : `<span class="go${inMin <= 3 ? ' soon' : ''}">Leave in ${inMin} min</span>`;
+  const pc = o.p != null ? Math.round(o.p * 100) : null;
+  const badges = [i === 0 ? '<span class="badge best">Best</span>' : '', o.smart ? '<span class="badge smart">Smart route</span>' : '',
+    pc != null ? `<span class="badge p ${pc >= 85 ? 'hi' : pc >= 60 ? 'mid' : 'lo'}">${pc}% catch</span>` : '',
+    o.ghost ? `<span class="badge late">Skipped ${o.ghost}% of days</span>` : '', o.detour ? '<span class="badge late">Long way round</span>' : '', o.live ? '<span class="badge live">Live</span>' : '', o.late ? `<span class="badge late">${o.late} min late</span>` : '', o.early ? `<span class="badge early">${o.early} min early</span>` : ''].join('');
   const s1 = NB.clean(o.legs[0].fromstationname) || o.x.s.stationname.trim();
   return `<li class="card${i === 0 ? ' best' : ''}" data-i="${i}">
-    <div class="c1"><span class="times">${NB.fmt(o.leave)}<i>→</i>${NB.fmt(o.arrive)}</span><span class="dur">${o.arrive - o.leave} min</span></div>
+    <div class="c1"><span class="times">${NB.fmt(lv)}<i>→</i>${o.predArr ? '~' : ''}${NB.fmt(o.arrive)}</span><span class="dur">${o.arrive - lv} min</span></div>
     <div class="strip">${strip.join(I.chev)}</div>
     <div class="c3">${go}${badges}${o.km ? `<span>${(+o.km).toFixed(1)} km by bus</span>` : ''}${o.fare ? `<span>₹${o.fare}</span>` : ''}${o.legs.length > 1 ? `<span>1 change · ${o.gap} min</span>` : ''}</div>
-    <div class="from">${o.x.d > 40 ? `Walk ${NB.km(o.x.d)} to ` : 'Board at '}<b>${esc(s1)}</b> · bus ${NB.fmt(o.dep)}${o.lastAt ? ` · now near ${esc(o.lastAt)}` : ''}</div>
+    <div class="from">${o.x.d > 40 ? `Walk ${NB.km(o.x.d)} to ` : 'Board at '}<b>${esc(s1)}</b> · bus ${NB.fmt(o.dep)}${o.busAt != null && !o.checked && o.busAt !== o.dep ? ` (expect ~${NB.fmt(o.busAt)})` : ''}${o.usual ? ` · ${esc(o.usual)}` : ''}${o.lastAt ? ` · now near ${esc(o.lastAt)}` : ''}</div>${o.legs[1] && o.legs[1].walkM ? `<div class="from">Change: walk ${NB.km(o.legs[1].walkM)} from <b>${esc(NB.clean(o.legs[0].HaltStationName))}</b> to <b>${esc(NB.clean(o.legs[1].fromstationname))}</b></div>` : ''}
   </li>`;
 }
 function render(t, final, done, total) {
@@ -455,6 +496,7 @@ async function search() {
   if (!pt.from || pt.from.live) { if (me) setPoint('from', myPoint()); else { toast('Waiting for your location, or type a start'); return; } }
   const a = pt.from, b = pt.to; if (!b) return;
   remember(b);
+  if (!timeTouched) { NBS.logTrip(tripLog, me || a, b, Date.now()); store.set('nb_trips', JSON.stringify(tripLog)); }
   raw = []; found = []; rows = []; searching = true;
   view('results'); sheet('');
   if (!timeTouched) $('time').value = hhmm(new Date()); // "now" means now, not when the app was opened
@@ -495,13 +537,46 @@ async function search() {
   if (id !== searchId) return;
   searching = false;
   paint(true);
+  if (await smartChanges(id, t0, a, b, A, B) && id === searchId) paint(true);
   await fixLive(id, t);
+}
+async function connected(a, b, jt) {
+  const key = a + '>' + b + '@' + jt; let j = cache.get(key);
+  if (!j || Date.now() - j.at > 120000) { j = { at: Date.now(), v: await api(`/SearchByLocation/getConnectedRoutes_V1?sourceId=${a}&destination=${b}&JourneyTime=${encodeURIComponent(jt)}&lan=en`, undefined, 12000) }; cache.set(key, j); }
+  return Array.isArray(j.v) ? j.v : [];
+}
+/* Smart changes: from the route network, changes with a short walk between two stops (or one Citilinc's search
+   didn't offer), each checked against Citilinc's real timetable for both buses */
+async function smartChanges(id, t0, a, b, A, B) {
+  if (!net) return 0;
+  const pts = L0 => L0.map(x => ({ lat: +x.s.latitude, lng: +x.s.longitude, d: x.d }));
+  const { list } = NBS.transfers(net, pts(A), pts(B), { limit: 3 });
+  const kmNow = Math.min(...found.filter(o => o.km > 0 && !o.detour).map(o => o.km), Infinity);
+  const want = list.filter(c => c.busKm < kmNow * 0.85);
+  const single = (rs, rno, after) => rs.map(r => { try { const l = JSON.parse(r.halt || '[]'); return l.length === 1 ? l[0] : null; } catch (e) { return null; } })
+    .filter(l => l && NB.mins(l.StartTime.slice(11, 16)) >= after)
+    .sort((p, q) => (NBS.rno(q.RouteNo) === NBS.rno(rno)) - (NBS.rno(p.RouteNo) === NBS.rno(rno)) || p.StartTime.localeCompare(q.StartTime))[0];
+  const area = (p, s) => ({ s: { stationid: s[3], stationname: s[0], latitude: s[1], longitude: s[2] }, d: NB.dist(p.lat, p.lng, s[1], s[2]), names: [s[0]] });
+  let added = 0;
+  await Promise.all(want.map(async c => {
+    try {
+      const x = area(a, c.o), y = area(b, c.d), w0 = NB.walkMin(x.d);
+      const l1 = single(await connected(c.o[3], c.a[3], NB.fmt(t0 + w0 - 2)), c.r1, t0 + w0); if (!l1 || id !== searchId) return;
+      const arr1 = NB.mins(l1.EndTime.slice(11, 16)), wc = NB.walkMin(c.walkChange);
+      const l2 = single(await connected(c.b[3], c.d[3], NB.fmt(arr1 + wc + 2)), c.r2, arr1 + Math.max(NB.MIN_CHANGE_MIN, wc + 2)); if (!l2 || id !== searchId) return;
+      const r = { smart: 1, halt: JSON.stringify([l1, Object.assign({}, l2, { walkM: c.walkChange })]), sourcetime: l1.StartTime.slice(11, 16), destinationtime: l2.EndTime.slice(11, 16), totaldistance: c.busKm };
+      raw.push({ r, x, y }); added++;
+    } catch (e) { }
+  }));
+  return added;
 }
 const tripCache = new Map();
 async function tripDetails(tid, fresh) {
   const c = tripCache.get(tid); if (!fresh && c && Date.now() - c.at < 30000) return c.v;
   const v = await api(`/SearchByLocation/GetTripDetails_V1?tripid=${tid}&lan=en`, undefined, 12000);
-  const list = Array.isArray(v) ? v : []; tripCache.set(tid, { at: Date.now(), v: list }); return list;
+  const list = Array.isArray(v) ? v : []; tripCache.set(tid, { at: Date.now(), v: list });
+  if (NBS.record(learnSt, list)) saveLearn(); // every passed stop teaches the real delay
+  return list;
 }
 async function fixLive(id, t, depth) {
   depth = depth || 0;

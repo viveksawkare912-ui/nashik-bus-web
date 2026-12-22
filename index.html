@@ -115,6 +115,17 @@ svg{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:
 .badge.late{background:var(--r2);color:var(--r)}
 .badge.early{background:var(--b2);color:var(--b)}
 .badge.best{background:var(--y);color:var(--ink)}
+.badge.smart{background:#ede7ff;color:#5b3cc4}
+.badge.p.hi{background:var(--g2);color:var(--g)}
+.badge.p.mid{background:#fff4d6;color:#8a5a00}
+.badge.p.lo{background:var(--r2);color:var(--r)}
+.usual{display:flex;align-items:center;gap:12px;width:100%;border:0;background:var(--y);border-radius:14px;padding:12px 14px;margin:2px 0 10px;text-align:left;color:var(--ink)}
+.usual small{display:block;font-size:12px;opacity:.75}
+.usual b{font-size:16px}
+.usual>span:nth-child(2){flex:1}
+.usual .gob{display:flex;align-items:center;gap:2px;font-weight:700}
+.usual .gob svg{width:16px;height:16px}
+.note.learn{font-size:12.5px;color:var(--ink2);margin-top:12px}
 .note.walkit{background:var(--g2);color:var(--g);border-radius:12px;padding:10px 12px;margin:0 0 10px}
 @keyframes pulse{0%{box-shadow:0 0 0 0 rgba(24,128,56,.5)}70%{box-shadow:0 0 0 6px rgba(24,128,56,0)}100%{box-shadow:0 0 0 0 rgba(24,128,56,0)}}
 .from{font-size:13px;color:var(--mut);margin-top:6px}
@@ -243,7 +254,9 @@ svg{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:
 
 <script src="lib/leaflet.js"></script>
 <script src="stops.js"></script>
+<script src="network.js"></script>
 <script src="logic.js"></script>
+<script src="smart.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

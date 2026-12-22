@@ -1,0 +1,41 @@
+# Shared learning robot: every 30 minutes from 05:30 to 23:00 IST it measures how every running Citilinc bus
+# compares with its timetable, and publishes delay stats for the app (branch "data", one commit, force-pushed).
+name: Learn bus timings
+on:
+  schedule:
+    - cron: '7,37 0-17 * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: learn
+  cancel-in-progress: false
+jobs:
+  learn:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Get saved data
+        run: |
+          mkdir -p data
+          if git fetch --depth=1 origin data 2>/dev/null; then git --work-tree=data checkout FETCH_HEAD -- . && git reset -q; fi
+          ls -la data
+      - name: Weekly route network
+        run: |
+          node -e "let u='';try{u=require('./data/network.json').updated}catch(e){};process.exit(!u||Date.now()-Date.parse(u)>6.5*864e5?0:1)" && node robot/build_network.mjs data || echo "network is fresh"
+      - name: Measure buses
+        run: node robot/collect.mjs data
+      - name: Publish data
+        run: |
+          cd data
+          rm -f network.js
+          git init -q -b data
+          git config user.name "nashik-bus-robot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Bus timing data $(date -u +%FT%TZ)"
+          git push -q --force "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" data
