@@ -550,9 +550,9 @@ async function connected(a, b, jt) {
 async function smartChanges(id, t0, a, b, A, B) {
   if (!net) return 0;
   const pts = L0 => L0.map(x => ({ lat: +x.s.latitude, lng: +x.s.longitude, d: x.d }));
-  const { list } = NBS.transfers(net, pts(A), pts(B), { limit: 3 });
+  const { list } = NBS.transfers(net, pts(A), pts(B), { limit: 4, freq: ctx.shared && ctx.shared.f });
   const kmNow = Math.min(...found.filter(o => o.km > 0 && !o.detour).map(o => o.km), Infinity);
-  const want = list.filter(c => c.busKm < kmNow * 0.85);
+  const want = list.filter(c => c.busKm < kmNow * 0.9); // only changes that ride clearly less than what Citilinc offered
   const single = (rs, rno, after) => rs.map(r => { try { const l = JSON.parse(r.halt || '[]'); return l.length === 1 ? l[0] : null; } catch (e) { return null; } })
     .filter(l => l && NB.mins(l.StartTime.slice(11, 16)) >= after)
     .sort((p, q) => (NBS.rno(q.RouteNo) === NBS.rno(rno)) - (NBS.rno(p.RouteNo) === NBS.rno(rno)) || p.StartTime.localeCompare(q.StartTime))[0];

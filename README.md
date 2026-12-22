@@ -15,3 +15,6 @@ Android users can install the APK app instead.
 
 This repo only holds the built web files. They are published automatically from the main project with `tools/build_web.sh`.
 Bus data comes straight from Citilinc's public service; maps and walking paths from OpenStreetMap. Nothing about you is sent anywhere else.
+
+## Shared learning robot
+`.github/workflows/learn.yml` runs every 30 minutes (05:30–23:00 IST). It measures how every running Citilinc bus compares with its timetable and publishes delay statistics to the `data` branch (`stats.json`), which the app downloads. It stores no personal data: no driver names or vehicle numbers.

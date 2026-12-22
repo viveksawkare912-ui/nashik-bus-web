@@ -30,10 +30,13 @@ async function pool(items, n, f) { let i = 0; await Promise.all(Array.from({ len
 const ist = new Date(Date.now() + 5.5 * 3600e3), day = Math.floor(ist.getTime() / 864e5), now = ist.getUTCHours() * 60 + ist.getUTCMinutes();
 fs.mkdirSync(dir, { recursive: true });
 let st; try { st = JSON.parse(fs.readFileSync(dir + '/state.json', 'utf8')); } catch (e) { st = S.newStore(); }
-st.g = st.g || {}; st.gseen = st.gseen || {}; st.trips = st.trips || 0;
+st.g = st.g || {}; st.gseen = st.gseen || {}; st.trips = st.trips || 0; st.f = st.f || {}; st.fc = st.fc || {};
 const prevDay = st.day;
 S.age(st, day);
-if (prevDay && prevDay !== day) { const f = Math.pow(0.97, day - prevDay); for (const k of Object.keys(st.g)) { st.g[k] = st.g[k].map(v => v * f); if (st.g[k][0] < 0.05) delete st.g[k]; } st.gseen = {}; st.trips *= f; }
+if (prevDay && prevDay !== day) { const f = Math.pow(0.97, day - prevDay); for (const k of Object.keys(st.g)) { st.g[k] = st.g[k].map(v => v * f); if (st.g[k][0] < 0.05) delete st.g[k]; } st.gseen = {}; st.trips *= f;
+  // trips a day per route: blend yesterday's count into the running average
+  for (const [r, c] of Object.entries(st.fc)) st.f[r] = st.f[r] == null ? c : Math.round((st.f[r] * 0.7 + c * 0.3) * 10) / 10;
+  st.fc = {}; }
 
 const routes = (await call('/ListofRoutes/GetRoutes', JSON.stringify({ lan: 'en' }))) || [];
 const running = []; let listed = 0;
@@ -45,6 +48,7 @@ await pool(routes, 4, async r => {
     listed++;
     const start = NB.mins(x.arrivalatsource), id = String(x.tripid); if (start == null) continue;
     const seen = st.gseen[id];
+    if (!st.gseen[id + '#f']) { st.gseen[id + '#f'] = 1; const k = S.rno(r.rno); st.fc[k] = (st.fc[k] || 0) + 1; }
     if (String(x.trip_status) === '1') {
       running.push({ id, rno: r.rno });
       if (!seen) { const g = gk(r.rno, start); g[0]++; g[1]++; st.trips++; st.gseen[id] = 'ran'; }
@@ -62,5 +66,7 @@ fs.writeFileSync(dir + '/state.json', JSON.stringify(st));
 const h = {};
 for (const [k, hist] of Object.entries(st.h)) { const s = S.summary(hist); if (s && s[0] >= 2) h[k] = s; }
 const g = {}; for (const [k, v] of Object.entries(st.g)) if (v[0] >= 1) g[k] = v.map(x => Math.round(x * 10) / 10);
-fs.writeFileSync(dir + '/stats.json', JSON.stringify({ v: 1, updated: new Date(ist).toISOString().slice(0, 16), trips: Math.round(st.trips), h, g }));
+// trips a day: the running average, or today's count so far if that's bigger (first days)
+const fr = {}; for (const k of new Set([...Object.keys(st.f), ...Object.keys(st.fc)])) fr[k] = Math.max(st.f[k] || 0, st.fc[k] || 0);
+fs.writeFileSync(dir + '/stats.json', JSON.stringify({ v: 1, updated: new Date(ist).toISOString().slice(0, 16), trips: Math.round(st.trips), h, g, f: fr }));
 console.log(`routes ${routes.length}, trips listed ${listed}, running ${running.length}, new samples ${samples}, keys ${Object.keys(h).length}, stats ${(fs.statSync(dir + '/stats.json').size / 1024).toFixed(0)} KB`);

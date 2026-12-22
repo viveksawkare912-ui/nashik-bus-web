@@ -136,7 +136,9 @@
   /* Changes with a short walk between two stops (or at one stop Citilinc didn't offer). from/to: [{lat,lng,d}] start/end stops with
      walking metres. Returns the best few by bus km, each with the four stops' search ids. */
   S.transfers = (net, from, to, opt) => {
-    opt = opt || {}; const ix = S.netIndex(net), maxW = opt.changeWalk || 350, limit = opt.limit || 3;
+    opt = opt || {}; const ix = S.netIndex(net), maxW = opt.changeWalk || 350, limit = opt.limit || 3, freq = opt.freq || {};
+    // rarely-run routes (trips a day, from the robot) make poor changes: count them as extra km
+    const rare = rno => { const f = freq[S.rno(rno)]; return f == null ? 0 : f < 2 ? 99 : f < 5 ? 4 : f < 10 ? 1 : 0; };
     const snap = list => { const m = new Map(); for (const p of list) for (const [i, dd] of ix.near(p.lat, p.lng, 60)) { const w = p.d + dd; if (!m.has(i) || m.get(i) > w) m.set(i, w); } return m; };
     const O = snap(from), D = snap(to);
     const km = (r, i, j) => (r[4][j] - r[4][i]) / 10;
@@ -165,15 +167,17 @@
         const r1 = net.routes[f.ri], r2 = net.routes[g.ri];
         if (r1[0] === r2[0]) continue; // same route number: not a real change
         const busKm = f.k + g.k, walkM = f.w + wab + g.w;
-        cand.push({ score: busKm + walkM / 1000 * 1.2, busKm, walkM, wab, f, g, a, b });
+        const pen = rare(r1[0]) + rare(r2[0]); if (pen >= 99) continue;
+        cand.push({ score: busKm + walkM / 1000 * 1.2 + pen, busKm, walkM, wab, f, g, a, b });
       }
     }
     cand.sort((p, q) => p.score - q.score);
-    const out = [], used = new Set();
+    const out = [], used = new Set(), first = cand.length ? cand[0].busKm : 0;
     for (const c of cand) {
       const r1 = net.routes[c.f.ri], r2 = net.routes[c.g.ri], k = r1[0] + '>' + r2[0];
       if (used.has(k)) continue;
       if (isFinite(direct) && c.busKm > direct * 1.2) continue; // a direct bus is as short: Citilinc already offers it
+      if (c.busKm > first * 1.6 + 3) break;                       // far longer than the best change: not worth asking
       const st = i => net.stops[i];
       if (!st(c.f.o)[3] || !st(c.a)[3] || !st(c.b)[3] || !st(c.g.d)[3]) continue; // need search ids for all four stops
       used.add(k);
